@@ -1,0 +1,50 @@
+<!doctype html><html><head><meta charset=utf-8><title>M-16iB jog</title><style>
+body{font-family:system-ui,sans-serif;background:#1e1f22;color:#eee;margin:16px;user-select:none} h2{margin:4px 0 8px;font-size:18px}
+.card{background:#2b2d31;border-radius:10px;padding:12px;margin:0 12px 12px 0;display:inline-block;vertical-align:top;min-width:300px}
+td{padding:3px 6px} .v{font-family:monospace;font-size:18px;text-align:right;width:90px}
+button{font-size:18px;min-width:46px;height:38px;border:0;border-radius:6px;background:#4e5058;color:#fff;cursor:pointer;padding:0 10px}
+button:hover{background:#6d6f78} .sel{background:#5865f2} .held{background:#e67e22}
+input{width:70px;font-size:16px;background:#1e1f22;color:#eee;border:1px solid #555;border-radius:4px;padding:3px}
+#st{font-size:15px;margin:6px 0} .bar{margin:6px 0} .small{font-size:15px;height:32px}
+</style></head><body>
+<div class=bar>Step: <span id=steps></span> &nbsp; Speed: <input id=spd type=range min=1 max=25 value=10 style="width:140px" oninput="sv.textContent=this.value+'%'"> <span id=sv>10%</span>
+ &nbsp; Robot mode: <button id=mj class=sel onclick="setMode(1)">Joint</button> <button id=mc onclick="setMode(2)">Cartesian</button></div>
+<div id=st>Status: starting...</div>
+<div class=card><h2>Robot (group 1)</h2><table id=g1></table><div class=bar id=g1go></div></div>
+<div class=card><h2>Turntables</h2><table id=tt></table></div>
+<script>
+let step=1,mode=1,busy=false,held=false,pos={};const ST=[0.1,1,5,10],K=['X','Y','Z','W','P','R'];
+steps.innerHTML=ST.map(s=>`<button class=small onclick="setStep(${s})" id="s${s}">${s}</button>`).join(' ');
+function setStep(s){step=s;ST.forEach(x=>document.getElementById('s'+x).className='small'+(x==s?' sel':''))} setStep(1);
+const pm=(g,ax)=>`<button onmousedown="hold(${g},${ax},-1,this)" ontouchstart="hold(${g},${ax},-1,this);event.preventDefault()">&minus;</button>
+ <button onmousedown="hold(${g},${ax},1,this)" ontouchstart="hold(${g},${ax},1,this);event.preventDefault()">+</button>`;
+function build(){let h='';
+ for(let i=0;i<6;i++){const lab=mode==1?'J'+(i+1):K[i],u=mode==1?'°':(i<3?'mm':'°');
+  h+=`<tr><td>${lab}</td><td class=v id=v1_${i}>-</td><td>${u}</td><td>${pm(1,i+1)}</td><td><input id=t1_${i}></td></tr>`}
+ g1.innerHTML=h;
+ g1go.innerHTML=`<button class=small onclick="fill()">Use current</button> `+(mode==1?
+  `<button class=small onclick="goJ()">Go to joints</button>`:`<button class=small onclick="goX(false)">Go (joint move)</button> <button class=small onclick="goX(true)">Go (straight)</button>`);
+ tt.innerHTML=[2,3].map(g=>`<tr><td>T${g} J1</td><td class=v id=v${g}>-</td><td>°</td><td>${pm(g,1)}</td><td><input id=t${g}></td>
+  <td><button class=small onclick="goT(${g})">Go</button></td></tr>`).join('');upd()}
+function setMode(m){if(held||busy)return;mode=m;mj.className=m==1?'sel':'';mc.className=m==2?'sel':'';build()}
+function cur(){const p=pos[1]||{};return mode==1?(p.joints||[]):(p.user?K.map(k=>p.user[k]):[])}
+function upd(){const c=cur();for(let i=0;i<6;i++){const e=document.getElementById('v1_'+i);if(e)e.textContent=c[i]!=null?c[i].toFixed(2):'-'}
+ for(const g of [2,3]){const j=(pos[g]||{}).joints||[],e=document.getElementById('v'+g);if(e)e.textContent=j[0]!=null?j[0].toFixed(2):'-'}}
+async function poll(){try{pos=await (await fetch('/api/pos')).json();if(!busy)st.textContent='Status: connected'}catch(e){st.textContent='Status: no position from robot'}upd()}
+async function api(u,b){const r=await (await fetch(u,{method:'POST',body:JSON.stringify(b)})).json();return r.result}
+function release(){held=false;document.querySelectorAll('.held').forEach(b=>b.classList.remove('held'))}
+['mouseup','touchend','touchcancel'].forEach(e=>document.addEventListener(e,release));window.addEventListener('blur',release);
+async function hold(g,ax,dir,btn){if(busy)return;held=true;busy=true;btn.classList.add('held');
+ const m=g==1?mode:1;let r='done';
+ try{do{st.textContent='Status: moving... (let go to stop after this step)';
+   r=await api('/api/jog',{g,mode:m,axis:ax,step:dir*step,spd:+spd.value});await poll()}while(held&&r=='done')}
+ catch(e){r='error '+e} release();busy=false;st.textContent='Status: '+r}
+async function go(u,b,msg){if(busy||!confirm(msg))return;busy=true;st.textContent='Status: moving...';
+ try{st.textContent='Status: '+await api(u,b)}catch(e){st.textContent='Status: error '+e}busy=false;poll()}
+function vals(){const v=[];for(let i=0;i<6;i++)v.push(parseFloat(document.getElementById('t1_'+i).value));return v}
+function fill(){const c=cur();for(let i=0;i<6;i++)if(c[i]!=null)document.getElementById('t1_'+i).value=c[i]}
+function goJ(){const v=vals();if(v.some(isNaN))return alert('fill all 6 joints');go('/api/joints',{g:1,j:v,spd:+spd.value},`Move robot joints to ${v.join(', ')} at ${spd.value}%?`)}
+function goX(lin){const v=vals();if(v.some(isNaN))return alert('fill all 6');go('/api/xyz',{v,linear:lin,spd:+spd.value},`Move robot to ${v.join(', ')} at ${spd.value}%?`)}
+function goT(g){const a=parseFloat(document.getElementById('t'+g).value);if(isNaN(a))return;go('/api/joints',{g,j:[a],spd:+spd.value},`Turn table ${g} to ${a}°?`)}
+build();setInterval(()=>{if(!busy)poll()},700);poll();
+</script></body></html>

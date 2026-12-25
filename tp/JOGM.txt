@@ -1,0 +1,14 @@
+Group mask: *,*,*,*,*
+
+ 1:  LBL[1] ;
+ 2:  WAIT R[80]<>R[82] ;
+ 3:  R[83]=1 ;
+ 4:  IF R[88]<1,JMP LBL[8] ;
+ 5:  IF R[88]>25,JMP LBL[8] ;
+ 6:  R[83]=0 ;
+ 7:  IF R[84]=1,CALL JOG1 ;
+ 8:  IF R[84]=2,CALL JOG2 ;
+ 9:  IF R[84]=3,CALL JOG3 ;
+10:  LBL[8] ;
+11:  R[82]=R[80] ;
+12:  JMP LBL[1] ;
